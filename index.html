@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Generador de Mapas Coropléticos · Distritos de Seguridad y Justicia (Córdoba)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@7/turf.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .label-draggable { cursor: grab; user-select: none; }
+    .label-draggable:active { cursor: grabbing; }
+    .district-path { transition: opacity 0.15s ease; }
+    .district-path:hover { opacity: 0.85; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen flex flex-col overflow-hidden">
+
+  <!-- Barra superior -->
+  <header class="bg-white border-b border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-sm z-10">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-sm tracking-tight">
+        CBA
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold text-slate-900 leading-tight">
+          Generador de Mapas Coropléticos · Seguridad y Justicia
+        </h1>
+        <p class="text-xs text-slate-500">
+          27 Distritos de Córdoba · Evolución Medición 1 vs. Medición 4
+        </p>
+      </div>
+    </div>
+
+    <!-- Botones de exportación siempre visibles -->
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="btnExportPngWhite" disabled
+        class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1.5 shadow-sm">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        PNG Alta Res (3x)
+      </button>
+      <button id="btnExportPngTrans" disabled
+        class="px-3 py-2 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1.5">
+        PNG Fondo Transparente
+      </button>
+      <button id="btnExportSvg" disabled
+        class="px-3 py-2 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center gap-1.5">
+        SVG Vectorial
+      </button>
+    </div>
+  </header>
+
+  <!-- Cuerpo principal -->
+  <div class="flex-1 flex overflow-hidden">
+
+    <!-- Panel lateral izquierdo -->
+    <aside class="w-full max-w-[390px] bg-white border-r border-slate-200 flex flex-col shrink-0 overflow-hidden">
+      <!-- Pestañas -->
+      <nav class="grid grid-cols-3 border-b border-slate-200 bg-slate-50 text-xs font-semibold shrink-0">
+        <button data-tab="tab-mapa" class="tab-btn py-3 px-2 border-b-2 border-slate-900 text-slate-900 bg-white transition">
+          1. Mapa y Estilo
+        </button>
+        <button data-tab="tab-sheets" class="tab-btn py-3 px-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+          2. Pegar Sheets
+        </button>
+        <button data-tab="tab-tabla" class="tab-btn py-3 px-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+          3. Tabla 27 Dttos
+        </button>
+      </nav>
+
+      <!-- Contenido de pestañas -->
+      <div class="flex-1 overflow-y-auto p-4 space-y-5">
+
+        <!-- PESTAÑA 1: MAPA Y ESTILO -->
+        <section id="tab-mapa" class="tab-panel space-y-5">
+          <!-- Carga de GeoJSON -->
+          <div class="space-y-2">
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Base Cartográfica (GeoJSON / JSON)</label>
+            <div id="dropZone" class="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center hover:border-slate-500 hover:bg-slate-50 transition cursor-pointer">
+              <input type="file" id="fileInput" accept=".json,.geojson" class="hidden" />
+              <svg class="w-7 h-7 mx-auto text-slate-400 mb-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+              <p class="text-xs font-semibold text-slate-700">Arrastrá o hacé clic para subir tu GeoJSON</p>
+              <p class="text-[11px] text-slate-400 mt-0.5">Acepta <code>distritos_con_departamentos.json</code> o GeoJSON limpio</p>
+            </div>
+            <div id="geoStatus" class="hidden rounded-lg p-3 text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 space-y-2">
+              <div id="geoStatusText" class="font-medium"></div>
+              <button id="btnDownloadCleanGeo" class="w-full py-1.5 px-2.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-[11px] transition">
+                Descargar GeoJSON limpio (27 distritos)
+              </button>
+            </div>
+          </div>
+
+          <!-- Modo de vista -->
+          <div class="space-y-1.5">
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Encuadre de la lámina</label>
+            <select id="viewMode" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-slate-900">
+              <option value="split" selected>Completo + Zoom Capital (con líneas conectoras)</option>
+              <option value="full">Solo Mapa Completo (27 distritos)</option>
+              <option value="capital">Solo Zoom Córdoba Capital (Distritos 1–22)</option>
+            </select>
+          </div>
+
+          <!-- Textos -->
+          <div class="space-y-3">
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Textos del informe</label>
+            <div>
+              <span class="block text-[11px] font-medium text-slate-600 mb-1">Título (pregunta o indicador)</span>
+              <input id="inputTitle" type="text" value="Título del indicador / Pregunta de la encuesta"
+                class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900" />
+            </div>
+            <div>
+              <span class="block text-[11px] font-medium text-slate-600 mb-1">Subtítulo</span>
+              <input id="inputSubtitle" type="text" value="Evolución por distrito · Medición 1 vs. Medición 4"
+                class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900" />
+            </div>
+            <div>
+              <span class="block text-[11px] font-medium text-slate-600 mb-1">Nota al pie / Fuente</span>
+              <textarea id="inputFooter" rows="2"
+                class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900">Variación en puntos porcentuales (pp). Banda de estabilidad: ±2 pp. Fuente: Observatorio de Seguridad y Convivencia – COPEC.</textarea>
+            </div>
+          </div>
+
+          <!-- Parámetros estadísticos -->
+          <div class="space-y-3 pt-1 border-t border-slate-100">
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Criterio de clasificación</label>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <span class="block text-[11px] font-medium text-slate-600 mb-1">Banda estable (± pp)</span>
+                <input id="inputTolerance" type="number" step="0.5" min="0" value="2"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-slate-900" />
+              </div>
+              <div>
+                <span class="block text-[11px] font-medium text-slate-600 mb-1">Sentido del indicador</span>
+                <select id="inputPolarity" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-slate-900">
+                  <option value="higher" selected>Subir es mejora (+)</option>
+                  <option value="lower">Bajar es mejora (−)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Paleta de colores -->
+          <div class="space-y-2.5 pt-1 border-t border-slate-100">
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500">Paleta de colores planos</label>
+            <div class="grid grid-cols-3 gap-2">
+              <label class="flex flex-col items-center gap-1 p-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-50">
+                <input id="colorPos" type="color" value="#6d9eeb" class="w-8 h-6 rounded cursor-pointer border-0" />
+                <span class="text-[11px] font-semibold text-slate-700">Mejora</span>
+              </label>
+              <label class="flex flex-col items-center gap-1 p-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-50">
+                <input id="colorNeu" type="color" value="#b7b7b7" class="w-8 h-6 rounded cursor-pointer border-0" />
+                <span class="text-[11px] font-semibold text-slate-700">Estable</span>
+              </label>
+              <label class="flex flex-col items-center gap-1 p-2 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-50">
+                <input id="colorNeg" type="color" value="#f79646" class="w-8 h-6 rounded cursor-pointer border-0" />
+                <span class="text-[11px] font-semibold text-slate-700">Empeora</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Etiquetas -->
+          <div class="pt-1 border-t border-slate-100 flex items-center justify-between gap-2">
+            <span class="text-[11px] text-slate-500">Podés arrastrar cualquier número sobre el mapa.</span>
+            <button id="btnResetLabels" class="px-2.5 py-1.5 rounded-md border border-slate-300 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 shrink-0">
+              Restablecer etiquetas
+            </button>
+          </div>
+        </section>
+
+        <!-- PESTAÑA 2: PEGAR SHEETS -->
+        <section id="tab-sheets" class="tab-panel hidden space-y-4">
+          <div class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 space-y-1">
+            <p class="font-semibold text-slate-800">Cómo copiar desde Google Sheets</p>
+            <p>Seleccioná la fila con los 27 valores de la <strong>Medición 1</strong> (podés incluir la celda del nombre de la fila, la app la ignora automáticamente) y pegala abajo. Repetí con la <strong>Medición 4</strong>.</p>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="block text-xs font-bold text-slate-700">Medición 1 (Línea de base · 27 distritos)</label>
+            <textarea id="pasteM1" rows="4" placeholder="Ej: Seguro	39,20%	50,70%	59,50% ..."
+              class="w-full rounded-lg border border-slate-300 p-2.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-slate-900"></textarea>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="block text-xs font-bold text-slate-700">Medición 4 (Actual · 27 distritos)</label>
+            <textarea id="pasteM4" rows="4" placeholder="Ej: Seguro	56,40%	61,10%	64,10% ..."
+              class="w-full rounded-lg border border-slate-300 p-2.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-slate-900"></textarea>
+          </div>
+
+          <div class="flex gap-2">
+            <button id="btnApplyPaste" class="flex-1 py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+              Aplicar datos al mapa
+            </button>
+            <button id="btnClearDataPaste" class="py-2 px-3 rounded-lg border border-slate-300 hover:bg-red-50 hover:text-red-700 hover:border-red-200 text-slate-700 text-xs font-semibold transition">
+              Limpiar datos
+            </button>
+          </div>
+
+          <div id="pasteFeedback" class="hidden rounded-lg p-2.5 text-xs"></div>
+        </section>
+
+        <!-- PESTAÑA 3: TABLA 27 DISTRITOS -->
+        <section id="tab-tabla" class="tab-panel hidden space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-700">Edición manual por distrito</span>
+            <button id="btnClearDataTable" class="px-2.5 py-1 rounded-md border border-slate-300 hover:bg-red-50 hover:text-red-700 hover:border-red-200 text-slate-700 text-[11px] font-semibold transition">
+              Limpiar datos
+            </button>
+          </div>
+          <div class="border border-slate-200 rounded-lg overflow-hidden">
+            <table class="w-full text-xs">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th class="py-2 px-2 text-center font-semibold">Dtto</th>
+                  <th class="py-2 px-1.5 text-center font-semibold">M1 (%)</th>
+                  <th class="py-2 px-1.5 text-center font-semibold">M4 (%)</th>
+                  <th class="py-2 px-1.5 text-center font-semibold">Δ pp</th>
+                  <th class="py-2 px-2 text-center font-semibold">Estado</th>
+                </tr>
+              </thead>
+              <tbody id="tableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </section>
+
+      </div>
+    </aside>
+
+    <!-- Área principal de previsualización -->
+    <main class="flex-1 overflow-auto p-6 flex items-center justify-center bg-slate-100 relative">
+      <!-- Estado vacío antes de cargar GeoJSON -->
+      <div id="emptyState" class="max-w-md text-center bg-white rounded-2xl border border-slate-200 p-8 shadow-sm space-y-3">
+        <div class="w-12 h-12 mx-auto rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+        </div>
+        <h2 class="text-base font-bold text-slate-900">Cargá el mapa de distritos para comenzar</h2>
+        <p class="text-xs text-slate-500 leading-relaxed">
+          Subí tu archivo <strong>distritos_con_departamentos.json</strong> (o el GeoJSON limpio) desde el panel izquierdo. La app disolverá automáticamente los límites departamentales internos y te dejará los 27 distritos listos para graficar.
+        </p>
+      </div>
+
+      <!-- Contenedor de la lámina SVG -->
+      <div id="canvasWrapper" class="hidden w-full max-w-[1100px] bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
+        <svg id="mapSvg" viewBox="0 0 1100 760" xmlns="http://www.w3.org/2000/svg" class="w-full h-auto block"></svg>
+      </div>
+
+      <!-- Tooltip flotante -->
+      <div id="tooltip" class="hidden fixed pointer-events-none z-50 bg-slate-900/95 text-white text-xs rounded-lg px-3 py-2 shadow-lg"></div>
+    </main>
+  </div>
+
+  <script>
+    // Coordenadas exactas de las 27 etiquetas extraídas de "Numeración Nuevos DTTOS.kml"
+    const DEFAULT_LABEL_COORDS = {
+      1:  [-64.181995, -31.414780],
+      2:  [-64.266579, -31.394759],
+      3:  [-64.213267, -31.407222],
+      4:  [-64.183495, -31.442676],
+      5:  [-64.135953, -31.419944],
+      6:  [-64.153378, -31.405058],
+      7:  [-64.184418, -31.390143],
+      8:  [-64.119740, -31.362954],
+      9:  [-64.194948, -31.367454],
+      10: [-64.202795, -31.430171],
+      11: [-64.197371, -31.512677],
+      12: [-64.159522, -31.447133],
+      13: [-64.162465, -31.377493],
+      14: [-64.234845, -31.332172],
+      15: [-64.224691, -31.373599],
+      16: [-64.119625, -31.484031],
+      17: [-64.182053, -31.319595],
+      18: [-64.231153, -31.492281],
+      19: [-64.257665, -31.421026],
+      20: [-64.232307, -31.449874],
+      21: [-64.102777, -31.441133],
+      22: [-64.269983, -31.472087],
+      23: [-64.301139, -31.288054],
+      24: [-64.309755, -31.339635],
+      25: [-64.011578, -31.270937],
+      26: [-63.621701, -31.329326],
+      27: [-64.315910, -31.181853]
+    };
+
+    const CAPITAL_DISTRICTS = new Set(Array.from({ length: 22 }, (_, i) => i + 1));
+    const OUTER_DISTRICTS = new Set([23, 24, 25, 26, 27]);
+    const COS_LAT = Math.cos(-31.4 * Math.PI / 180);
+    const NO_DATA_COLOR = '#e2e8f0';
+
+    // Estado de la aplicación (inicia sin datos precargados)
+    const state = {
+      cleanGeoJSON: null,
+      data: {}, // { 1: { m1: null, m4: null }, ... }
+      labelOffsets: {}, // { 'full-1': {dx, dy}, 'cap-1': {dx, dy} }
+      viewMode: 'split',
+      title: 'Título del indicador / Pregunta de la encuesta',
+      subtitle: 'Evolución por distrito · Medición 1 vs. Medición 4',
+      footer: 'Variación en puntos porcentuales (pp). Banda de estabilidad: ±2 pp. Fuente: Observatorio de Seguridad y Convivencia – COPEC.',
+      tolerance: 2,
+      polarity: 'higher', // 'higher' | 'lower'
+      colors: {
+        pos: '#6d9eeb',
+        neu: '#b7b7b7',
+        neg: '#f79646'
+      }
+    };
+
+    for (let d = 1; d <= 27; d++) {
+      state.data[d] = { m1: null, m4: null };
+    }
+
+    // Referencias DOM
+    const svgEl = document.getElementById('mapSvg');
+    const tooltipEl = document.getElementById('tooltip');
+    const emptyStateEl = document.getElementById('emptyState');
+    const canvasWrapperEl = document.getElementById('canvasWrapper');
+
+    // Utilidades de clasificación
+    function classifyDistrict(d) {
+      const row = state.data[d];
+      if (!row || row.m1 === null || row.m4 === null || Number.isNaN(row.m1) || Number.isNaN(row.m4)) {
+        return { diff: null, status: 'nodata', color: NO_DATA_COLOR, label: 'Sin datos' };
+      }
+      const rawDiff = +(row.m4 - row.m1).toFixed(2);
+      const effective = state.polarity === 'higher' ? rawDiff : -rawDiff;
+      const tol = Math.abs(state.tolerance);
+
+      if (effective > tol) {
+        return { diff: rawDiff, status: 'pos', color: state.colors.pos, label: 'Mejora' };
+      } else if (effective < -tol) {
+        return { diff: rawDiff, status: 'neg', color: state.colors.neg, label: 'Empeora' };
+      } else {
+        return { diff: rawDiff, status: 'neu', color: state.colors.neu, label: 'Estable' };
+      }
+    }
+
+    function formatNum(n) {
+      if (n === null || Number.isNaN(n)) return '—';
+      return n.toFixed(1).replace('.', ',');
+    }
+
+    function formatDiff(n) {
+      if (n === null || Number.isNaN(n)) return '—';
+      const sign = n > 0 ? '+' : '';
+      return sign + n.toFixed(1).replace('.', ',') + ' pp';
+    }
+
+    // Disolución de GeoJSON con Turf.js
+    function processGeoJSON(raw) {
+      const features = raw.features || [];
+      const valid = features.filter(f => {
+        if (!f || !f.geometry || !f.properties) return false;
+        const id = Number(f.properties.distrito ?? f.properties.id ?? f.properties.DIST ?? f.properties.DTTO);
+        return Number.isInteger(id) && id >= 1 && id <= 27;
+      });
+
+      const grouped = {};
+      for (const f of valid) {
+        const id = Number(f.properties.distrito ?? f.properties.id ?? f.properties.DIST ?? f.properties.DTTO);
+        if (!grouped[id]) grouped[id] = [];
+        grouped[id].push(f);
+      }
+
+      const dissolvedFeatures = [];
+      let mergedCount = 0;
+
+      for (let id = 1; id <= 27; id++) {
+        const list = grouped[id];
+        if (!list || list.length === 0) continue;
+
+        if (list.length === 1) {
+          dissolvedFeatures.push({
+            type: 'Feature',
+            properties: { distrito: id },
+            geometry: list[0].geometry
+          });
+        } else {
+          mergedCount++;
+          let merged = null;
+          try {
+            const fc = turf.featureCollection(list);
+            merged = turf.union(fc);
+          } catch (e) {
+            merged = null;
+          }
+
+          if (merged && merged.geometry) {
+            dissolvedFeatures.push({
+              type: 'Feature',
+              properties: { distrito: id },
+              geometry: merged.geometry
+            });
+          } else {
+            // Fallback seguro a MultiPolygon
+            const coords = [];
+            for (const item of list) {
+              if (item.geometry.type === 'Polygon') {
+                coords.push(item.geometry.coordinates);
+              } else if (item.geometry.type === 'MultiPolygon') {
+                coords.push(...item.geometry.coordinates);
+              }
+            }
+            dissolvedFeatures.push({
+              type: 'Feature',
+              properties: { distrito: id },
+              geometry: { type: 'MultiPolygon', coordinates: coords }
+            });
+          }
+        }
+      }
+
+      return {
+        clean: { type: 'FeatureCollection', features: dissolvedFeatures },
+        totalRaw: features.length,
+        validCount: valid.length,
+        ignoredCount: features.length - valid.length,
+        districtCount: dissolvedFeatures.length,
+        mergedCount
+      };
+    }
+
+    // Proyección planar cartesiana con corrección de coseno para Córdoba
+    function getBounds(features) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      const scanRing = (ring) => {
+        for (const pt of ring) {
+          const x = pt[0] * COS_LAT;
+          const y = pt[1];
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      };
+      for (const f of features) {
+        const g = f.geometry;
+        if (g.type === 'Polygon') {
+          g.coordinates.forEach(scanRing);
+        } else if (g.type === 'MultiPolygon') {
+          g.coordinates.forEach(poly => poly.forEach(scanRing));
+        }
+      }
+      return { minX, maxX, minY, maxY };
+    }
+
+    function createProjector(bounds, box, pad = 14) {
+      const spanX = bounds.maxX - bounds.minX || 1e-6;
+      const spanY = bounds.maxY - bounds.minY || 1e-6;
+      const availW = box.w - pad * 2;
+      const availH = box.h - pad * 2;
+      const scale = Math.min(availW / spanX, availH / spanY);
+      const drawW = spanX * scale;
+      const drawH = spanY * scale;
+      const offsetX = box.x + (box.w - drawW) / 2;
+      const offsetY = box.y + (box.h - drawH) / 2;
+
+      return (lon, lat) => {
+        const px = offsetX + (lon * COS_LAT - bounds.minX) * scale;
+        const py = offsetY + (bounds.maxY - lat) * scale;
+        return [px, py];
+      };
+    }
+
+    function geometryToPath(geometry, project) {
+      const ringToD = (ring) => {
+        let d = '';
+        for (let i = 0; i < ring.length; i++) {
+          const [x, y] = project(ring[i][0], ring[i][1]);
+          d += (i === 0 ? 'M' : 'L') + x.toFixed(2) + ',' + y.toFixed(2);
+        }
+        return d + 'Z';
+      };
+
+      if (geometry.type === 'Polygon') {
+        return geometry.coordinates.map(ringToD).join(' ');
+      } else if (geometry.type === 'MultiPolygon') {
+        return geometry.coordinates.map(poly => poly.map(ringToD).join(' ')).join(' ');
+      }
+      return '';
+    }
+
+    function svgElNS(tag, attrs = {}) {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, v);
+      }
+      return el;
+    }
+
+    // Renderizado principal de la lámina SVG
+    function renderMap() {
+      if (!state.cleanGeoJSON) return;
+
+      emptyStateEl.classList.add('hidden');
+      canvasWrapperEl.classList.remove('hidden');
+      ['btnExportPngWhite', 'btnExportPngTrans', 'btnExportSvg'].forEach(id => {
+        document.getElementById(id).disabled = false;
+      });
+
+      while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
+
+      const W = 1100, H = 760;
+      svgEl.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+      // Fondo blanco (se oculta al exportar transparente)
+      const bgRect = svgElNS('rect', {
+        id: 'svgBgRect',
+        x: 0, y: 0, width: W, height: H, fill: '#ffffff'
+      });
+      svgEl.appendChild(bgRect);
+
+      // Conteos para leyenda
+      const counts = { pos: 0, neu: 0, neg: 0, nodata: 0 };
+      for (let d = 1; d <= 27; d++) {
+        counts[classifyDistrict(d).status]++;
+      }
+
+      // Encabezado editorial
+      const titleEl = svgElNS('text', {
+        x: 42, y: 54,
+        'font-family': 'Inter, system-ui, sans-serif',
+        'font-size': 25,
+        'font-weight': 800,
+        fill: '#0f172a'
+      });
+      titleEl.textContent = state.title || 'Sin título';
+      svgEl.appendChild(titleEl);
+
+      const subEl = svgElNS('text', {
+        x: 42, y: 80,
+        'font-family': 'Inter, system-ui, sans-serif',
+        'font-size': 14,
+        'font-weight': 500,
+        fill: '#475569'
+      });
+      subEl.textContent = state.subtitle || '';
+      svgEl.appendChild(subEl);
+
+      // Leyenda horizontal
+      const legendItems = [
+        { key: 'pos', color: state.colors.pos, text: `Mejora: ${counts.pos}` },
+        { key: 'neu', color: state.colors.neu, text: `Estable (±${state.tolerance} pp): ${counts.neu}` },
+        { key: 'neg', color: state.colors.neg, text: `Empeora: ${counts.neg}` }
+      ];
+      if (counts.nodata > 0) {
+        legendItems.push({ key: 'nodata', color: NO_DATA_COLOR, text: `Sin datos: ${counts.nodata}` });
+      }
+
+      let lx = 42;
+      const ly = 104;
+      for (const item of legendItems) {
+        svgEl.appendChild(svgElNS('rect', {
+          x: lx, y: ly - 11, width: 14, height: 14, rx: 3, fill: item.color,
+          stroke: item.key === 'nodata' ? '#cbd5e1' : 'none', 'stroke-width': 1
+        }));
+        const t = svgElNS('text', {
+          x: lx + 20, y: ly + 1,
+          'font-family': 'Inter, system-ui, sans-serif',
+          'font-size': 13,
+          'font-weight': 600,
+          fill: '#334155'
+        });
+        t.textContent = item.text;
+        svgEl.appendChild(t);
+        lx += 28 + item.text.length * 7.6 + 22;
+      }
+
+      const allFeatures = state.cleanGeoJSON.features;
+      const capFeatures = allFeatures.filter(f => CAPITAL_DISTRICTS.has(f.properties.distrito));
+
+      const fullBounds = getBounds(allFeatures);
+      const capBounds = getBounds(capFeatures.length ? capFeatures : allFeatures);
+
+      // Función auxiliar para dibujar un panel de mapa
+      const drawPanel = (features, bounds, box, panelKey, labelFilterSet, fontSize) => {
+        const project = createProjector(bounds, box, 14);
+        const gPolys = svgElNS('g', { id: `polys-${panelKey}` });
+        const gLabels = svgElNS('g', { id: `labels-${panelKey}` });
+
+        for (const f of features) {
+          const d = f.properties.distrito;
+          const info = classifyDistrict(d);
+          const pathD = geometryToPath(f.geometry, project);
+          const p = svgElNS('path', {
+            d: pathD,
+            fill: info.color,
+            'fill-rule': 'evenodd',
+            stroke: '#ffffff',
+            'stroke-width': panelKey === 'cap' ? 1.5 : 1.1,
+            'stroke-linejoin': 'round',
+            class: 'district-path',
+            'data-district': d
+          });
+
+          p.addEventListener('mousemove', (e) => showTooltip(e, d, info));
+          p.addEventListener('mouseleave', hideTooltip);
+          gPolys.appendChild(p);
+        }
+
+        for (const f of features) {
+          const d = f.properties.distrito;
+          if (labelFilterSet && !labelFilterSet.has(d)) continue;
+          const coords = DEFAULT_LABEL_COORDS[d];
+          if (!coords) continue;
+          const [bx, by] = project(coords[0], coords[1]);
+          const offsetKey = `${panelKey}-${d}`;
+          const off = state.labelOffsets[offsetKey] || { dx: 0, dy: 0 };
+
+          const gLbl = svgElNS('g', {
+            class: 'label-draggable',
+            transform: `translate(${(bx + off.dx).toFixed(1)}, ${(by + off.dy).toFixed(1)})`
+          });
+
+          // Halo blanco para legibilidad perfecta
+          const halo = svgElNS('text', {
+            x: 0, y: 0,
+            'text-anchor': 'middle',
+            'dominant-baseline': 'central',
+            'font-family': 'Inter, system-ui, sans-serif',
+            'font-size': fontSize,
+            'font-weight': 800,
+            fill: '#ffffff',
+            stroke: '#ffffff',
+            'stroke-width': 3.5,
+            'stroke-linejoin': 'round'
+          });
+          halo.textContent = String(d);
+
+          const txt = svgElNS('text', {
+            x: 0, y: 0,
+            'text-anchor': 'middle',
+            'dominant-baseline': 'central',
+            'font-family': 'Inter, system-ui, sans-serif',
+            'font-size': fontSize,
+            'font-weight': 800,
+            fill: '#0f172a'
+          });
+          txt.textContent = String(d);
+
+          gLbl.appendChild(halo);
+          gLbl.appendChild(txt);
+          enableLabelDrag(gLbl, offsetKey, bx, by);
+          gLabels.appendChild(gLbl);
+        }
+
+        svgEl.appendChild(gPolys);
+        svgEl.appendChild(gLabels);
+        return project;
+      };
+
+      // Render según modo de vista
+      if (state.viewMode === 'split') {
+        // Etiqueta superior izquierda
+        const lblLeft = svgElNS('text', {
+          x: 42, y: 146,
+          'font-family': 'Inter, system-ui, sans-serif',
+          'font-size': 11, 'font-weight': 700, 'letter-spacing': '0.06em',
+          fill: '#64748b'
+        });
+        lblLeft.textContent = 'VISTA COMPLETA (27 DISTRITOS)';
+        svgEl.appendChild(lblLeft);
+
+        const leftBox = { x: 32, y: 158, w: 430, h: 525 };
+        const rightCard = { x: 492, y: 138, w: 566, h: 548 };
+        const rightBox = { x: 504, y: 168, w: 542, h: 508 };
+
+        // Dibujar panel izquierdo (solo etiquetas 23–27 para no saturar)
+        const projLeft = drawPanel(allFeatures, fullBounds, leftBox, 'full', OUTER_DISTRICTS, 12);
+
+        // Recuadro punteado de Capital sobre vista completa
+        const padDeg = 0.008;
+        const [rx1, ry1] = projLeft((capBounds.minX / COS_LAT) - padDeg, capBounds.maxY + padDeg);
+        const [rx2, ry2] = projLeft((capBounds.maxX / COS_LAT) + padDeg, capBounds.minY - padDeg);
+        const zx = Math.min(rx1, rx2), zy = Math.min(ry1, ry2);
+        const zw = Math.abs(rx2 - rx1), zh = Math.abs(ry2 - ry1);
+
+        svgEl.appendChild(svgElNS('rect', {
+          x: zx, y: zy, width: zw, height: zh,
+          fill: 'none', stroke: '#334155', 'stroke-width': 1.4, 'stroke-dasharray': '4,3', rx: 2
+        }));
+
+        // Líneas conectoras
+        svgEl.appendChild(svgElNS('line', {
+          x1: zx + zw, y1: zy, x2: rightCard.x, y2: rightCard.y + 12,
+          stroke: '#94a3b8', 'stroke-width': 1.2, 'stroke-dasharray': '4,4'
+        }));
+        svgEl.appendChild(svgElNS('line', {
+          x1: zx + zw, y1: zy + zh, x2: rightCard.x, y2: rightCard.y + rightCard.h - 12,
+          stroke: '#94a3b8', 'stroke-width': 1.2, 'stroke-dasharray': '4,4'
+        }));
+
+        // Tarjeta derecha (Zoom Capital)
+        svgEl.appendChild(svgElNS('rect', {
+          x: rightCard.x, y: rightCard.y, width: rightCard.w, height: rightCard.h,
+          rx: 12, fill: '#f8fafc', stroke: '#cbd5e1', 'stroke-width': 1.2
+        }));
+        const lblRight = svgElNS('text', {
+          x: rightCard.x + 16, y: rightCard.y + 22,
+          'font-family': 'Inter, system-ui, sans-serif',
+          'font-size': 11, 'font-weight': 700, 'letter-spacing': '0.06em',
+          fill: '#475569'
+        });
+        lblRight.textContent = 'ZOOM · CÓRDOBA CAPITAL (DISTRITOS 1–22)';
+        svgEl.appendChild(lblRight);
+
+        drawPanel(capFeatures, capBounds, rightBox, 'cap', CAPITAL_DISTRICTS, 13);
+
+      } else if (state.viewMode === 'full') {
+        const box = { x: 40, y: 132, w: 1020, h: 556 };
+        drawPanel(allFeatures, fullBounds, box, 'fullonly', null, 11);
+      } else {
+        const box = { x: 40, y: 132, w: 1020, h: 556 };
+        drawPanel(capFeatures, capBounds, box, 'caponly', CAPITAL_DISTRICTS, 14);
+      }
+
+      // Línea divisoria y pie de página
+      svgEl.appendChild(svgElNS('line', {
+        x1: 42, y1: 706, x2: W - 42, y2: 706,
+        stroke: '#e2e8f0', 'stroke-width': 1
+      }));
+
+      // Wrap simple para pie de página
+      const footerLines = wrapText(state.footer || '', 130);
+      footerLines.slice(0, 2).forEach((line, idx) => {
+        const fText = svgElNS('text', {
+          x: 42, y: 726 + idx * 16,
+          'font-family': 'Inter, system-ui, sans-serif',
+          'font-size': 11.5,
+          fill: '#64748b'
+        });
+        fText.textContent = line;
+        svgEl.appendChild(fText);
+      });
+    }
+
+    function wrapText(text, maxChars) {
+      const words = text.split(/\s+/);
+      const lines = [];
+      let cur = '';
+      for (const w of words) {
+        if ((cur + ' ' + w).trim().length > maxChars) {
+          lines.push(cur.trim());
+          cur = w;
+        } else {
+          cur = (cur + ' ' + w).trim();
+        }
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    }
+
+    // Arrastre nativo de etiquetas
+    function enableLabelDrag(el, key, baseX, baseY) {
+      let dragging = false;
+      let startMouse = null;
+      let startOff = null;
+
+      const toSvgPt = (evt) => {
+        const pt = svgEl.createSVGPoint();
+        pt.x = evt.clientX;
+        pt.y = evt.clientY;
+        return pt.matrixTransform(svgEl.getScreenCTM().inverse());
+      };
+
+      el.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        dragging = true;
+        startMouse = toSvgPt(e);
+        startOff = state.labelOffsets[key] || { dx: 0, dy: 0 };
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        const cur = toSvgPt(e);
+        const dx = startOff.dx + (cur.x - startMouse.x);
+        const dy = startOff.dy + (cur.y - startMouse.y);
+        state.labelOffsets[key] = { dx, dy };
+        el.setAttribute('transform', `translate(${(baseX + dx).toFixed(1)}, ${(baseY + dy).toFixed(1)})`);
+      });
+
+      window.addEventListener('mouseup', () => {
+        dragging = false;
+      });
+    }
+
+    // Tooltip
+    function showTooltip(e, d, info) {
+      const row = state.data[d];
+      tooltipEl.innerHTML = `
+        <div class="font-bold text-white mb-0.5">Distrito ${d}</div>
+        <div class="text-slate-300">M1: <strong class="text-white">${row.m1 !== null ? formatNum(row.m1) + '%' : '—'}</strong> · M4: <strong class="text-white">${row.m4 !== null ? formatNum(row.m4) + '%' : '—'}</strong></div>
+        <div class="mt-0.5 flex items-center gap-1.5">
+          <span class="inline-block w-2.5 h-2.5 rounded-sm" style="background:${info.color}"></span>
+          <span>${info.label}${info.diff !== null ? ' (' + formatDiff(info.diff) + ')' : ''}</span>
+        </div>
+      `;
+      tooltipEl.classList.remove('hidden');
+      tooltipEl.style.left = (e.clientX + 14) + 'px';
+      tooltipEl.style.top = (e.clientY + 14) + 'px';
+    }
+
+    function hideTooltip() {
+      tooltipEl.classList.add('hidden');
+    }
+
+    // Render tabla editable de 27 distritos
+    function renderTable() {
+      const tbody = document.getElementById('tableBody');
+      tbody.innerHTML = '';
+      for (let d = 1; d <= 27; d++) {
+        const row = state.data[d];
+        const info = classifyDistrict(d);
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50';
+        tr.innerHTML = `
+          <td class="py-1.5 px-2 text-center font-bold text-slate-700">${d}</td>
+          <td class="py-1 px-1 text-center">
+            <input type="number" step="0.1" data-d="${d}" data-field="m1" value="${row.m1 !== null ? row.m1 : ''}" placeholder="—"
+              class="tbl-input w-16 text-center rounded border border-slate-200 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-slate-900" />
+          </td>
+          <td class="py-1 px-1 text-center">
+            <input type="number" step="0.1" data-d="${d}" data-field="m4" value="${row.m4 !== null ? row.m4 : ''}" placeholder="—"
+              class="tbl-input w-16 text-center rounded border border-slate-200 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-slate-900" />
+          </td>
+          <td class="py-1.5 px-1 text-center font-mono text-[11px] text-slate-600">${formatDiff(info.diff)}</td>
+          <td class="py-1.5 px-2 text-center">
+            <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold" style="background:${info.color}28; color:#1e293b; border:1px solid ${info.color}">
+              ${info.label}
+            </span>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      }
+
+      tbody.querySelectorAll('.tbl-input').forEach(inp => {
+        inp.addEventListener('change', (e) => {
+          const d = Number(e.target.dataset.d);
+          const field = e.target.dataset.field;
+          const val = e.target.value.trim();
+          state.data[d][field] = val === '' ? null : parseFloat(val);
+          renderTable();
+          renderMap();
+        });
+      });
+    }
+
+    // Parseador flexible para filas copiadas de Google Sheets
+    function parseSheetsRow(text) {
+      if (!text || !text.trim()) return [];
+      const tokens = text.trim().split(/[\t\n;]+/).map(s => s.trim()).filter(Boolean);
+      // Si el usuario pegó separado por espacios múltiples o comas sin decimales
+      const nums = [];
+      for (const tok of tokens) {
+        const cleaned = tok.replace(/%/g, '').replace(/\s+/g, '').replace(',', '.');
+        if (/^-?\d+(\.\d+)?$/.test(cleaned)) {
+          nums.push(parseFloat(cleaned));
+        }
+      }
+      return nums;
+    }
+
+    function clearAllData() {
+      for (let d = 1; d <= 27; d++) {
+        state.data[d] = { m1: null, m4: null };
+      }
+      document.getElementById('pasteM1').value = '';
+      document.getElementById('pasteM4').value = '';
+      const fb = document.getElementById('pasteFeedback');
+      fb.classList.add('hidden');
+      renderTable();
+      renderMap();
+    }
+
+    // Exportación SVG y PNG 3x
+    function getSafeFilename(ext) {
+      const slug = (state.title || 'mapa_distritos_cordoba')
+        .toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_|_$/g, '')
+        .slice(0, 60) || 'mapa_distritos';
+      return `${slug}.${ext}`;
+    }
+
+    function exportSVG() {
+      const serializer = new XMLSerializer();
+      const source = '<?xml version="1.0" encoding="UTF-8"?>\n' + serializer.serializeToString(svgEl);
+      const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
+      triggerDownload(blob, getSafeFilename('svg'));
+    }
+
+    function exportPNG(transparent = false) {
+      const bg = document.getElementById('svgBgRect');
+      if (transparent && bg) bg.setAttribute('fill', 'none');
+
+      const serializer = new XMLSerializer();
+      const source = serializer.serializeToString(svgEl);
+
+      if (transparent && bg) bg.setAttribute('fill', '#ffffff');
+
+      const svgBlob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(svgBlob);
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 3300;
+        canvas.height = 2280;
+        const ctx = canvas.getContext('2d');
+        if (!transparent) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        canvas.toBlob((blob) => {
+          triggerDownload(blob, getSafeFilename(transparent ? 'transparente.png' : 'png'));
+        }, 'image/png');
+      };
+      img.src = url;
+    }
+
+    function triggerDownload(blob, filename) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    }
+
+    // Eventos UI
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => {
+          b.classList.remove('border-slate-900', 'text-slate-900', 'bg-white');
+          b.classList.add('border-transparent', 'text-slate-500');
+        });
+        btn.classList.add('border-slate-900', 'text-slate-900', 'bg-white');
+        btn.classList.remove('border-transparent', 'text-slate-500');
+
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+        document.getElementById(btn.dataset.tab).classList.remove('hidden');
+      });
+    });
+
+    // Subida de archivo GeoJSON
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-slate-900', 'bg-slate-50');
+    });
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('border-slate-900', 'bg-slate-50');
+    });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-slate-900', 'bg-slate-50');
+      if (e.dataTransfer.files.length) handleGeoFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files.length) handleGeoFile(e.target.files[0]);
+    });
+
+    function handleGeoFile(file) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const json = JSON.parse(e.target.result);
+          const res = processGeoJSON(json);
+          if (res.districtCount === 0) {
+            alert('No se encontraron polígonos con atributo "distrito" (1 a 27).');
+            return;
+          }
+          state.cleanGeoJSON = res.clean;
+          const statusBox = document.getElementById('geoStatus');
+          const statusText = document.getElementById('geoStatusText');
+          statusBox.classList.remove('hidden');
+          statusText.textContent = `Mapa listo: ${res.districtCount} distritos cargados` +
+            (res.mergedCount > 0 ? ` (${res.mergedCount} distritos fusionados y ${res.ignoredCount} polígonos sin distrito descartados).` : ' (GeoJSON limpio).');
+          renderMap();
+        } catch (err) {
+          alert('Error al leer el archivo JSON/GeoJSON: ' + err.message);
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    document.getElementById('btnDownloadCleanGeo').addEventListener('click', () => {
+      if (!state.cleanGeoJSON) return;
+      const blob = new Blob([JSON.stringify(state.cleanGeoJSON)], { type: 'application/geo+json;charset=utf-8' });
+      triggerDownload(blob, 'distritos_cordoba_27_limpio.geojson');
+    });
+
+    // Controles de estilo
+    document.getElementById('viewMode').addEventListener('change', (e) => { state.viewMode = e.target.value; renderMap(); });
+    document.getElementById('inputTitle').addEventListener('input', (e) => { state.title = e.target.value; renderMap(); });
+    document.getElementById('inputSubtitle').addEventListener('input', (e) => { state.subtitle = e.target.value; renderMap(); });
+    document.getElementById('inputFooter').addEventListener('input', (e) => { state.footer = e.target.value; renderMap(); });
+    document.getElementById('inputTolerance').addEventListener('input', (e) => {
+      state.tolerance = Math.max(0, parseFloat(e.target.value) || 0);
+      renderTable();
+      renderMap();
+    });
+    document.getElementById('inputPolarity').addEventListener('change', (e) => {
+      state.polarity = e.target.value;
+      renderTable();
+      renderMap();
+    });
+    document.getElementById('colorPos').addEventListener('input', (e) => { state.colors.pos = e.target.value; renderTable(); renderMap(); });
+    document.getElementById('colorNeu').addEventListener('input', (e) => { state.colors.neu = e.target.value; renderTable(); renderMap(); });
+    document.getElementById('colorNeg').addEventListener('input', (e) => { state.colors.neg = e.target.value; renderTable(); renderMap(); });
+
+    document.getElementById('btnResetLabels').addEventListener('click', () => {
+      state.labelOffsets = {};
+      renderMap();
+    });
+
+    // Pegado desde Google Sheets
+    document.getElementById('btnApplyPaste').addEventListener('click', () => {
+      const m1Vals = parseSheetsRow(document.getElementById('pasteM1').value);
+      const m4Vals = parseSheetsRow(document.getElementById('pasteM4').value);
+      const fb = document.getElementById('pasteFeedback');
+      fb.classList.remove('hidden', 'bg-emerald-50', 'text-emerald-800', 'border-emerald-200', 'bg-amber-50', 'text-amber-800', 'border-amber-200');
+
+      for (let d = 1; d <= 27; d++) {
+        state.data[d].m1 = d <= m1Vals.length ? m1Vals[d - 1] : null;
+        state.data[d].m4 = d <= m4Vals.length ? m4Vals[d - 1] : null;
+      }
+
+      if (m1Vals.length === 27 && m4Vals.length === 27) {
+        fb.classList.add('bg-emerald-50', 'text-emerald-800', 'border', 'border-emerald-200');
+        fb.textContent = 'Se cargaron correctamente los 27 distritos para Medición 1 y Medición 4.';
+      } else {
+        fb.classList.add('bg-amber-50', 'text-amber-800', 'border', 'border-amber-200');
+        fb.textContent = `Valores detectados: M1 = ${m1Vals.length}/27, M4 = ${m4Vals.length}/27. Revisá la pestaña "3. Tabla 27 Dttos" para verificar.`;
+      }
+
+      renderTable();
+      renderMap();
+    });
+
+    document.getElementById('btnClearDataPaste').addEventListener('click', clearAllData);
+    document.getElementById('btnClearDataTable').addEventListener('click', clearAllData);
+
+    // Exportación
+    document.getElementById('btnExportPngWhite').addEventListener('click', () => exportPNG(false));
+    document.getElementById('btnExportPngTrans').addEventListener('click', () => exportPNG(true));
+    document.getElementById('btnExportSvg').addEventListener('click', exportSVG);
+
+    // Inicialización de tabla
+    renderTable();
+  </script>
+</body>
+</html>
